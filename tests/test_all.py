@@ -111,3 +111,49 @@ def test_resubscribe_keeps_history_but_drop_clears_it(tmp_path):
             await conns[1].close(); await until(lambda: len(conns) == 3); assert not x.mids["home"]
             t.cancel(); await asyncio.gather(t, return_exceptions=True); L.WS_MK = old
     asyncio.run(main())
+
+# ---- web paneli ----
+import json as J, threading, time as T, urllib.request, urllib.error
+from http.server import ThreadingHTTPServer
+from polybot import web
+
+@pytest.fixture
+def panel(tmp_path, monkeypatch):
+    monkeypatch.delenv("PANEL_SIFRE", raising=False); e = mk(tmp_path); e.db.commit()
+    p = web.Panel(str(tmp_path / "x.db"), fixtures=False); s = ThreadingHTTPServer(("127.0.0.1", 0), web.handler(p)); threading.Thread(target=s.serve_forever, daemon=True).start()
+    def req(path, body=None, cookie=None, xp="1"):
+        r = urllib.request.Request(f"http://127.0.0.1:{s.server_port}{path}", None if body is None else (body if isinstance(body, bytes) else J.dumps(body).encode()), {"X-Panel": xp, "Cookie": cookie or ""})
+        try:
+            with urllib.request.urlopen(r) as x: return x.status, x.read().decode(), x.headers
+        except urllib.error.HTTPError as x: return x.code, x.read().decode(), x.headers
+    yield e, p, req; s.shutdown()
+
+def test_panel_requires_login(panel):
+    e, p, req = panel
+    for u in ("/api/state", "/api/report.txt", "/api/match?id=1"): assert req(u)[0] == 401
+    assert req("/api/pause", {"paused": True})[0] == 401 and not e.paused() and req("/api/check", {})[0] == 401
+    bad = str(int(T.time()) + 9999) + "." + "0" * 64; old = p.token(T.time() - 31 * 86400)
+    for ck in (bad, old, "", "x", "é.ü"): assert not p.valid(ck)
+    assert p.valid(p.token()) and req("/../data/panel-sifresi.txt")[0] == 404 and req("/panel-sifresi.txt")[0] == 404
+
+def test_panel_login_pause_state(panel, tmp_path):
+    import os
+    e, p, req = panel; assert req("/api/login", {"password": "yanlis"})[0] == 401
+    c, _, h = req("/api/login", {"password": p.password}); assert c == 200 and "HttpOnly" in h["Set-Cookie"] and "SameSite=Strict" in h["Set-Cookie"]
+    ck = h["Set-Cookie"].split(";")[0]; assert os.stat(tmp_path / "panel-sifresi.txt").st_mode & 0o077 == 0
+    assert req("/api/pause", {"paused": True}, ck, xp="")[0] == 403 and not e.paused()                 # CSRF
+    assert req("/api/pause", {"paused": True}, ck)[0] == 200 and e.paused()
+    now = T.time(); quotes(e); go(e, int(now) - 900, int(now), hg=1); assert not pos(e); e.publish(now, True)              # duraklatilmisken islem yok, kayit var
+    s = J.loads(req("/api/state", None, ck)[1]); assert s["alive"] and s["paused"] and s["matches"][0]["why"] == "bot duraklatıldı" and s["quotes"] > 100
+    assert req("/api/pause", {"paused": False}, ck)[0] == 200; go(e, int(now), int(now) + 60, hg=1); assert len(pos(e)) == 1
+    d = J.loads(req("/api/match?id=1", None, ck)[1]); assert len(d["points"]) > 10 and d["points"][3][1][0] is not None and len(d["trades"]) == 1
+    assert "İŞLEMLER" in req("/api/report.txt", None, ck)[1]
+    for b in (b"[1]", b"{", b"x" * 5000): assert req("/api/login", b)[0] == 400
+
+def test_panel_rate_limit(panel):
+    _, p, req = panel; assert [req("/api/login", {"password": "a"})[0] for _ in range(11)] == [401] * 10 + [429] and req("/api/login", {"password": p.password})[0] == 429
+
+def test_goal_lag(tmp_path):
+    from polybot.status import connect, goal_lags
+    e = mk(tmp_path); e.on_sports("1", dict(score="0-0"), 10); e.on_espn("1", espn(), 12); e.on_sports("1", dict(score="1-0"), 100); e.on_espn("1", espn(hg=1), 125); e.db.commit()
+    assert goal_lags(connect(tmp_path / "x.db")) == [25]

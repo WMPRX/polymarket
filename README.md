@@ -24,11 +24,11 @@ Maç düzeyinde fiyat sıçraması koruması ve golden sonra 5 dk bekleme bu sı
 - Backtest dolumu, sinyalden 3–18 sn sonraki ilk gerçek işlemin fiyatıdır; geçmiş emir defteri derinliği yoktur. Canlı bot gerçek deftere göre doldurur.
 - 5 dk aralığı backtest'te işlemlerden (%2–98), canlıda orta fiyattan (en düşük–en yüksek) ölçülür.
 - ESPN resmi/garantili bir API değildir. Piyasa golü ESPN'in olay saatinden ortanca 2 sn sonra fiyatlıyor; hız yarışı bu veriyle kazanılamaz.
-- Canlı motor henüz oynanan bir maçta uçtan uca denenmedi; testler ve maç öncesi canlı bağlantılarla doğrulandı.
+- Canlı motor geçmiş maç kayıtlarıyla baştan sona yeniden oynatıldı, ama henüz o an oynanan bir maçta denenmedi.
 
 ## Sunucuya kurulum (Docker)
 
-Gerekenler: Docker + Compose eklentisi, 512 MB boş RAM ve 5 GB boş disk. Açık port gerekmez.
+Gerekenler: Docker + Compose eklentisi, 512 MB boş RAM ve 5 GB boş disk. Panel için bir açık port (varsayılan 8080).
 
 Depo özel olduğu için sunucuya salt okunur bir anahtar tanımla:
 
@@ -39,26 +39,24 @@ GIT_SSH_COMMAND="ssh -i ~/.ssh/polymarket" git clone git@github.com:WMPRX/polyma
 cd polymarket && git config core.sshCommand "ssh -i ~/.ssh/polymarket"
 ```
 
-Önce erişimi dene, sonra başlat:
+Kur ve başlat (sonraki güncellemeler de aynı komut):
 
 ```bash
-docker compose build
-docker compose run --rm bot python -m polybot check    # altı satırın hepsi TAMAM olmalı
-docker compose up -d
+sudo systemctl enable docker
+bash guncelle.sh
 ```
 
-`check` Polymarket satırlarında hata verirse sunucunun bulunduğu ülke veya ağ siteyi engelliyor olabilir; bot o sunucuda çalışmaz.
+Betik sonunda panel adresini ve şifresini yazar. Bundan sonrası tarayıcıdan: canlı maçlar, model/piyasa grafiği, sanal işlemler, günlük,
+**Duraklat**, **Bağlantıları dene** ve **Raporu kopyala**. Adres açılmıyorsa sunucu sağlayıcının güvenlik duvarında o portu (TCP) aç.
 
-| İş | Komut |
-|---|---|
-| Durum (`healthy` olmalı) | `docker compose ps` |
-| Canlı günlük | `docker compose logs -f --tail 50` |
-| Sanal kâr/zarar raporu | `docker compose exec bot python -m polybot report` |
-| Durdur | `docker compose down` |
-| Güncelle | `git pull && docker compose up -d --build` |
+- Şifre `data/panel-sifresi.txt` dosyasındadır. Kendin belirlemek için `.env` dosyasına `PANEL_SIFRE=...` yaz ve betiği yeniden çalıştır. Port: `.env` içinde `PANEL_PORT`.
+- Panel düz HTTP kullanır; bağlantıyı dinleyebilen biri şifreyi görebilir. Başka yerde kullandığın bir şifreyi yazma. Panelden yapılabilecek tek değişiklik sanal botu duraklatmaktır.
+  Şifreli bağlantı için önüne HTTPS veren bir ters vekil (Caddy vb.) ya da Tailscale koy.
+- "Bağlantıları dene" Polymarket satırlarında hata verirse sunucunun bulunduğu ülke veya ağ siteyi engelliyor olabilir; bot o sunucuda çalışmaz.
 
-Kayıtlar sunucuda `data/live.db` dosyasındadır; güncelleme ve yeniden başlatmada korunur. Çökme ya da sunucu yeniden başlarsa bot kendiliğinden kalkar
-(Docker servisinin açılışta başlaması gerekir: `sudo systemctl enable docker`). Maç yokken günlük sessizdir, bu normaldir.
+Komut satırı isteyenler için: `docker compose logs -f --tail 50`, `docker compose exec bot python -m polybot report`, durdurmak için `docker compose down`.
+
+Kayıtlar sunucuda `data/live.db` dosyasındadır; güncelleme ve yeniden başlatmada korunur. Çökme ya da sunucu yeniden başlarsa bot kendiliğinden kalkar. Maç yokken günlük sessizdir, bu normaldir.
 
 Docker'sız (Python 3.11+): `pip install -r requirements.txt && python -m polybot live`
 
@@ -70,6 +68,7 @@ Docker'sız (Python 3.11+): `pip install -r requirements.txt && python -m polybo
 | `polybot/strategy.py`, `config.json` | Komisyon, sinyal, çeyrek Kelly, limitler |
 | `polybot/engine.py` | Sanal emir, gecikme, defter derinliği, risk, sonuçlandırma |
 | `polybot/live.py` | Emir defteri ve skor WebSocket'leri, ESPN, kayıt |
+| `polybot/web.py`, `static/` | Web paneli (ayrı konteyner; bota yalnızca veritabanı üzerinden bağlanır) |
 | `scripts/` | Veri indirme, eğitim, backtest |
 
 Risk sınırları: maç başına kasanın %1'i ve tek pozisyon, toplam açık risk %10, günlük zarar %5. Skor kaynakları çelişirse, veri bayatlarsa ya da fiyat sıçrarsa işlem yapmaz.

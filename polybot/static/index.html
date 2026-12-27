@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><meta name="color-scheme" content="light dark">
+<title>Polymarket botu</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<form id="login" class="login" hidden>
+  <h1>Polymarket botu</h1>
+  <input type="text" name="username" value="panel" autocomplete="username" class="gizli" tabindex="-1" aria-hidden="true">
+  <label for="pw">Panel şifresi</label>
+  <input id="pw" type="password" autocomplete="current-password" required>
+  <button class="ana" type="submit">Giriş yap</button>
+  <p id="login-err" role="alert"></p>
+</form>
+<div id="app" hidden>
+  <header>
+    <div><h1>Polymarket botu</h1><p id="durum"></p></div>
+    <button id="pause" type="button"></button>
+  </header>
+  <p id="uyari" role="status" hidden></p>
+  <main>
+    <section id="sahne" aria-label="Maçlar"></section>
+    <div class="yan">
+      <section><h2>Sanal kasa</h2><div id="kasa"></div></section>
+      <section><h2>İşlemler</h2><div id="islemler"></div></section>
+      <section><h2>Sıradaki maçlar</h2><div id="siradaki"></div></section>
+      <section><h2>Kaydedilen maçlar</h2><div id="gecmis"></div></section>
+      <section><h2>Bakım</h2>
+        <div class="dugmeler"><button id="rapor" type="button">Raporu kopyala</button><button id="indir" type="button">Raporu indir</button><button id="check" type="button">Bağlantıları dene</button></div>
+        <p id="bakim-msg" role="status"></p><ul id="checks"></ul>
+        <details id="gunluk"><summary>Günlük</summary><ol id="log"></ol></details>
+        <button id="cikis" class="sade" type="button">Çıkış yap</button>
+      </section>
+    </div>
+  </main>
+</div>
+</body></html>

@@ -25,11 +25,11 @@ class Live:
             try:
                 new = False
                 for p, es in await asyncio.to_thread(self._find):
-                    if es is None: print("ESPN eslesmesi yok, atlandi:", p["slug"], flush=True); continue
-                    if p["pm_id"] not in self.e.m: new = True; print("izleniyor:", p["slug"], flush=True)
+                    if es is None: self.e.note(time.time(), f"ESPN eşleşmesi yok, atlandı: {p['slug']}"); continue
+                    if p["pm_id"] not in self.e.m: new = True; self.e.note(time.time(), f"izleniyor: {p['slug']}")
                     self.e.add(p); self.links[p["pm_id"]] = (p["league"], es["espn_id"])
                 if new: self.resub.set()
-            except Exception as x: print("kesif hatasi:", repr(x)[:200], flush=True)
+            except Exception as x: self.e.note(time.time(), f"keşif hatası: {repr(x)[:200]}")
             await asyncio.sleep(300)
 
     def _prematch(self, x):
@@ -47,12 +47,12 @@ class Live:
                     es = {z["espn_id"]: z for z in await asyncio.to_thread(espn_scoreboard, l, d)}
                     for p in act:
                         if self.links[p][1] in es: self.e.on_espn(p, es[self.links[p][1]], time.time())
-                except Exception as x: print("ESPN hatasi:", repr(x)[:200], flush=True)
+                except Exception as x: self.e.note(time.time(), f"ESPN hatası: {repr(x)[:200]}")
             for p, x in act.items():
                 if x.lam is None and now > x.pm["ko"] and now - getattr(x, "try_ts", 0) > 60:
                     x.try_ts = now
                     try: self.e.set_prematch(p, *await asyncio.to_thread(self._prematch, x))
-                    except Exception as er: print("mac oncesi fiyat hatasi:", x.pm["slug"], repr(er)[:150], flush=True)
+                    except Exception as er: self.e.note(time.time(), f"maç öncesi fiyat hatası: {x.pm['slug']} {repr(er)[:150]}")
             await asyncio.sleep(12)
 
     async def market(self):
@@ -81,7 +81,7 @@ class Live:
                                         if p in self.e.m: self.e.m[p].books[k].change(c["side"], c["price"], c["size"], now)
                     finally: pt.cancel()
             except Exception as x:
-                print("defter baglantisi yenileniyor:", repr(x)[:150], flush=True)
+                self.e.note(time.time(), f"defter bağlantısı yenileniyor: {repr(x)[:150]}")
                 self.mk_ok = 0.0
                 for x in self.e.m.values():                  # kopukluk: 5 dk'lik izleme bastan baslar
                     for k in K: x.mids[k].clear()
@@ -99,14 +99,16 @@ class Live:
                         j = json.loads(m)
                         for p, x in self.e.m.items():
                             if x.pm["game_id"] is not None and j.get("gameId") == x.pm["game_id"]: self.e.on_sports(p, j, time.time())
-            except Exception as x: print("skor baglantisi yenileniyor:", repr(x)[:150], flush=True)
+            except Exception as x: self.e.note(time.time(), f"skor bağlantısı yenileniyor: {repr(x)[:150]}")
             await asyncio.sleep(2)
 
     async def ticks(self):
         n = 0
         while True:
             now = time.time(); pend = any(x.pending for x in self.e.m.values())
-            if n % 10 == 0 or pend: self.e.tick(now, feed_ok=now - self.mk_ok < 25)
+            ok = now - self.mk_ok < 25
+            if n % 10 == 0 or pend: self.e.tick(now, feed_ok=ok)
+            if n % 10 == 0: self.e.publish(now, ok or not self.e.m)
             if n % 60 == 0: self.e.heartbeat(now)
             n += 1; await asyncio.sleep(1)
 
@@ -118,7 +120,7 @@ class Live:
                     j = await asyncio.to_thread(get_json, f"{GAMMA}/events/{p}"); q = parse_pm_event(j, j["slug"].split("-")[0])
                     if q and all(m["closed"] and m["final_yes"] is not None for m in q["markets"].values()):
                         self.e.settle(p, {k: float(m["final_yes"]) for k, m in q["markets"].items()}, time.time())
-                except Exception as x: print("sonuc hatasi:", repr(x)[:150], flush=True)
+                except Exception as x: self.e.note(time.time(), f"sonuç hatası: {repr(x)[:150]}")
             self.e.prune(time.time())
             await asyncio.sleep(120)
 
