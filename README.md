@@ -26,17 +26,41 @@ Maç düzeyinde fiyat sıçraması koruması ve golden sonra 5 dk bekleme bu sı
 - ESPN resmi/garantili bir API değildir. Piyasa golü ESPN'in olay saatinden ortanca 2 sn sonra fiyatlıyor; hız yarışı bu veriyle kazanılamaz.
 - Canlı motor henüz oynanan bir maçta uçtan uca denenmedi; testler ve maç öncesi canlı bağlantılarla doğrulandı.
 
-## Çalıştırma
+## Sunucuya kurulum (Docker)
+
+Gerekenler: Docker + Compose eklentisi, 512 MB boş RAM ve 5 GB boş disk. Açık port gerekmez.
+
+Depo özel olduğu için sunucuya salt okunur bir anahtar tanımla:
 
 ```bash
-pip install -r requirements.txt
-python -m pytest -q
-python -m polybot live --bankroll 1000    # data/live.db'ye yazar, Ctrl+C ile durur
-python -m polybot report                  # işlemler, K/Z ve 10 dk sonraki fiyata göre avantaj
+ssh-keygen -t ed25519 -f ~/.ssh/polymarket -N ""
+cat ~/.ssh/polymarket.pub      # GitHub > depo > Settings > Deploy keys > Add deploy key ("Allow write access" kapalı)
+GIT_SSH_COMMAND="ssh -i ~/.ssh/polymarket" git clone git@github.com:WMPRX/polymarket.git
+cd polymarket && git config core.sshCommand "ssh -i ~/.ssh/polymarket"
 ```
 
-GitHub: **Actions → Sanal bot → Run workflow**. Kasa ve kayıtlar çalıştırmalar arasında önbellekle taşınır, `live-db` olarak da indirilebilir.
-Önbellek kalıcı arşiv değildir (kullanılmazsa silinir). Özel depoda Actions dakikaları kotandan düşer; sürekli çalıştırma için küçük bir sunucu daha uygundur.
+Önce erişimi dene, sonra başlat:
+
+```bash
+docker compose build
+docker compose run --rm bot python -m polybot check    # altı satırın hepsi TAMAM olmalı
+docker compose up -d
+```
+
+`check` Polymarket satırlarında hata verirse sunucunun bulunduğu ülke veya ağ siteyi engelliyor olabilir; bot o sunucuda çalışmaz.
+
+| İş | Komut |
+|---|---|
+| Durum (`healthy` olmalı) | `docker compose ps` |
+| Canlı günlük | `docker compose logs -f --tail 50` |
+| Sanal kâr/zarar raporu | `docker compose exec bot python -m polybot report` |
+| Durdur | `docker compose down` |
+| Güncelle | `git pull && docker compose up -d --build` |
+
+Kayıtlar sunucuda `data/live.db` dosyasındadır; güncelleme ve yeniden başlatmada korunur. Çökme ya da sunucu yeniden başlarsa bot kendiliğinden kalkar
+(Docker servisinin açılışta başlaması gerekir: `sudo systemctl enable docker`). Maç yokken günlük sessizdir, bu normaldir.
+
+Docker'sız (Python 3.11+): `pip install -r requirements.txt && python -m polybot live`
 
 ## Yapı
 

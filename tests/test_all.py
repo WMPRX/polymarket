@@ -83,3 +83,31 @@ def test_engine_price_moves_away(tmp_path):
 def test_daily_stop(tmp_path):
     e = mk(tmp_path); quotes(e); e.db.execute("insert into positions(ts,pm_id,k,side,shares,price,fee,status,pnl) values(1000,'z',0,'YES',1,1,0,'closed',-60)"); go(e, 1000, 1700)
     assert len(pos(e)) == 1
+
+def test_prune_keeps_open_position_and_settles(tmp_path):
+    e = mk(tmp_path); quotes(e); go(e, 1000, 1330); assert len(pos(e)) == 1
+    e.prune(4 * 3600); assert "1" in e.m
+    e.prune(6 * 3600); assert not e.m
+    e.settle("1", dict(home=0, draw=1, away=0), 7 * 3600); assert pos(e)[0][5] == "closed" and pos(e)[0][6] < 0
+
+def test_resubscribe_keeps_history_but_drop_clears_it(tmp_path):
+    import asyncio, json, time, websockets
+    import polybot.live as L
+    e = mk(tmp_path); x = e.m["1"]; conns = []
+    for k in K: x.pm["markets"][k]["yes"] = k
+    async def srv(w):
+        conns.append(w); await w.recv()
+        await w.send(json.dumps([dict(event_type="book", asset_id="home", bids=[dict(price=".4", size="9")], asks=[dict(price=".41", size="9")])]))
+        while True: await asyncio.sleep(.05); await w.send("PONG")
+    async def until(f):
+        async with asyncio.timeout(8):
+            while not f(): await asyncio.sleep(.02)
+    async def main():
+        async with websockets.serve(srv, "127.0.0.1", 0) as s:
+            old, L.WS_MK = L.WS_MK, f"ws://127.0.0.1:{s.sockets[0].getsockname()[1]}"
+            l = L.Live(e, ["epl"]); t = asyncio.create_task(l.market())
+            await until(lambda: x.books["home"].best() == (.4, .41)); x.mids["home"].append((time.time(), .4))
+            l.resub.set(); await until(lambda: len(conns) == 2 and x.books["home"].best() == (.4, .41)); assert len(x.mids["home"]) == 1
+            await conns[1].close(); await until(lambda: len(conns) == 3); assert not x.mids["home"]
+            t.cancel(); await asyncio.gather(t, return_exceptions=True); L.WS_MK = old
+    asyncio.run(main())

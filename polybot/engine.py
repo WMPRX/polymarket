@@ -52,7 +52,7 @@ class Match:
 class Engine:
     def __init__(self, cfg, db, bankroll=1000.0, model=None, extra_latency=1.0):
         self.cfg, self.model, self.lat = cfg, model or InPlayModel(), extra_latency
-        self.db = sqlite3.connect(db); self.db.executescript(SCHEMA); self.m = {}; self.halted = False
+        self.db = sqlite3.connect(db, timeout=30); self.db.execute("pragma journal_mode=wal"); self.db.executescript(SCHEMA); self.m = {}; self.halted = False
         self.db.execute("insert or ignore into meta values('bankroll', ?)", (str(bankroll),)); self.db.commit()
         self.start = float(self.db.execute("select val from meta where key='bankroll'").fetchone()[0])
 
@@ -78,6 +78,12 @@ class Engine:
             if x.ws_score is not None: x.last_event = now; self.log(now, pid, f"PM-spor skoru {x.ws_score} -> {s}")
             self.db.execute("insert into feed values(?,?,?,?,?,?,?,?,?,?)", (now, "pm", pid, None, None, *s, None, None, msg.get("status")))
         x.ws_score = s
+
+    def heartbeat(self, now):
+        self.db.execute("insert or replace into meta values('heartbeat', ?)", (str(now),)); self.db.commit()
+    def prune(self, now):
+        """Biten ya da ertelenen maclari bellekten atar; acik pozisyonlar veritabanindan sonuclanmaya devam eder."""
+        for pid in [p for p, x in self.m.items() if now > x.pm["ko"] + 5 * 3600]: del self.m[pid]
 
     # ---- risk ----
     def realized(self, since=0): return self.db.execute("select coalesce(sum(pnl),0) from positions where status='closed' and ts>=?", (since,)).fetchone()[0]

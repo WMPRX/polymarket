@@ -73,16 +73,21 @@ class Live:
                             j = json.loads(m)
                             for z in j if isinstance(j, list) else [j]:
                                 if z.get("event_type") == "book" and z["asset_id"] in tok:
-                                    p, k = tok[z["asset_id"]]; self.e.m[p].books[k].snapshot(z["bids"], z["asks"], now)
+                                    p, k = tok[z["asset_id"]]
+                                    if p in self.e.m: self.e.m[p].books[k].snapshot(z["bids"], z["asks"], now)
                                 elif z.get("event_type") == "price_change":
                                     for c in z["price_changes"]:
-                                        if c["asset_id"] in tok: p, k = tok[c["asset_id"]]; self.e.m[p].books[k].change(c["side"], c["price"], c["size"], now)
+                                        p, k = tok.get(c["asset_id"], (None, None))
+                                        if p in self.e.m: self.e.m[p].books[k].change(c["side"], c["price"], c["size"], now)
                     finally: pt.cancel()
-            except Exception as x: print("defter baglantisi yenileniyor:", repr(x)[:150], flush=True)
-            self.mk_ok = 0.0
-            for x in self.e.m.values():                      # kopukluk: eski defterle islem yapma
-                for k in K: x.books[k].__init__(); x.mids[k].clear()
-            await asyncio.sleep(1)
+            except Exception as x:
+                print("defter baglantisi yenileniyor:", repr(x)[:150], flush=True)
+                self.mk_ok = 0.0
+                for x in self.e.m.values():                  # kopukluk: 5 dk'lik izleme bastan baslar
+                    for k in K: x.mids[k].clear()
+                await asyncio.sleep(1)
+            for x in self.e.m.values():                      # eski defterle islem yapma; yeni abonelik tam defter yollar
+                for k in K: x.books[k].__init__()
 
     async def sports(self):
         while True:
@@ -102,6 +107,7 @@ class Live:
         while True:
             now = time.time(); pend = any(x.pending for x in self.e.m.values())
             if n % 10 == 0 or pend: self.e.tick(now, feed_ok=now - self.mk_ok < 25)
+            if n % 60 == 0: self.e.heartbeat(now)
             n += 1; await asyncio.sleep(1)
 
     async def results(self):
@@ -113,6 +119,7 @@ class Live:
                     if q and all(m["closed"] and m["final_yes"] is not None for m in q["markets"].values()):
                         self.e.settle(p, {k: float(m["final_yes"]) for k, m in q["markets"].items()}, time.time())
                 except Exception as x: print("sonuc hatasi:", repr(x)[:150], flush=True)
+            self.e.prune(time.time())
             await asyncio.sleep(120)
 
     async def run(self):
